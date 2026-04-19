@@ -313,6 +313,70 @@ function registerHandlers(bot: Bot): void {
     await ctx.reply(t(lang, "regenerating_image"));
   });
 
+  // ---- /courses — list published courses ----
+  bot.command("courses", async (ctx) => {
+    const lang = ctx.user!.languagePreference as LanguageCode;
+    const rows = await db
+      .select()
+      .from(schema.courses)
+      .where(eq(schema.courses.status, "published"))
+      .orderBy(desc(schema.courses.createdAt))
+      .limit(10);
+    if (!rows.length) {
+      await ctx.reply(t(lang, "courses_list_empty"));
+      return;
+    }
+    const kb = new InlineKeyboard();
+    for (const c of rows) {
+      kb.text(`${c.title} — $${Number(c.priceUsd).toFixed(0)}`, `course:${c.id}`).row();
+    }
+    await ctx.reply(t(lang, "courses_list_title"), { reply_markup: kb });
+  });
+
+  bot.callbackQuery(/^course:(.+)$/, async (ctx) => {
+    const courseId = ctx.match![1];
+    const lang = ctx.user!.languagePreference as LanguageCode;
+    const [course] = await db
+      .select()
+      .from(schema.courses)
+      .where(eq(schema.courses.id, courseId));
+    if (!course) {
+      await ctx.answerCallbackQuery({ text: "Not found" });
+      return;
+    }
+    const kb = new InlineKeyboard().text("📝 Записаться", `enroll:${course.id}`);
+    const body = [
+      `*${course.title}*`,
+      course.subtitle ?? "",
+      "",
+      course.description ?? "",
+      "",
+      `⏱ ${course.durationWeeks} недель · 💳 $${Number(course.priceUsd).toFixed(0)}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    await ctx.answerCallbackQuery();
+    await ctx.reply(body, { reply_markup: kb, parse_mode: "Markdown" });
+  });
+
+  // ---- /enroll (prompts for course if none selected) ----
+  bot.command("enroll", async (ctx) => {
+    const lang = ctx.user!.languagePreference as LanguageCode;
+    await ctx.reply(t(lang, "enroll_no_course"));
+  });
+
+  bot.callbackQuery(/^enroll:(.+)$/, async (ctx) => {
+    const courseId = ctx.match![1];
+    const lang = ctx.user!.languagePreference as LanguageCode;
+    await setState(ctx.user!.telegramId, {
+      flow: "enroll",
+      step: "name",
+      enrollDraft: { courseId },
+    });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(t(lang, "enroll_ask_name"));
+  });
+
   // ---- text messages drive wizards ----
   bot.on("message:text", async (ctx) => {
     const state = await getState(ctx.user!.telegramId);
@@ -327,9 +391,63 @@ function registerHandlers(bot: Bot): void {
       await handleNewPostTopic(ctx, state, text);
       return;
     }
+    if (state.flow === "enroll") {
+      await handleEnrollStep(ctx, state, text, lang);
+      return;
+    }
     // fallback
     await ctx.reply(t(lang, "help"));
   });
+}
+
+async function handleEnrollStep(
+  ctx: MyContext,
+  state: BotState,
+  text: string,
+  lang: LanguageCode,
+): Promise<void> {
+  const draft = state.enrollDraft ?? {};
+  if (!draft.courseId) {
+    await clearState(ctx.user!.telegramId);
+    await ctx.reply(t(lang, "enroll_no_course"));
+    return;
+  }
+
+  if (state.step === "name") {
+    draft.name = text.slice(0, 120);
+    await setState(ctx.user!.telegramId, {
+      ...state,
+      step: "email",
+      enrollDraft: draft,
+    });
+    await ctx.reply(t(lang, "enroll_ask_email"));
+    return;
+  }
+
+  if (state.step === "email") {
+    if (text !== "-") draft.email = text.slice(0, 200);
+
+    const [row] = await db
+      .insert(schema.leads)
+      .values({
+        courseId: draft.courseId!,
+        name: draft.name,
+        email: draft.email,
+        telegramId: ctx.user!.telegramId,
+        telegramUsername: ctx.user!.telegramUsername,
+        language: lang,
+        source: "telegram",
+      })
+      .returning();
+
+    await inngest.send({
+      name: "marketing/lead.captured",
+      data: { leadId: row.id },
+    });
+
+    await clearState(ctx.user!.telegramId);
+    await ctx.reply(t(lang, "enroll_done"));
+  }
 }
 
 async function handleNewProjectStep(

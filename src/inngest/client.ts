@@ -22,4 +22,16 @@ export type Events = {
   };
   "post/publish.requested": { data: { postId: string } };
   "scheduler/tick": { data: Record<string, never> };
+  "marketing/lead.captured": {
+    data: { leadId: string };
+  };
+  "marketing/drip.tick": { data: Record<string, never> };
+  "marketing/promo.generate": {
+    data: {
+      courseId: string;
+      platforms?: string[];
+      languages?: ("ru" | "uz" | "en")[];
+      angle?: string;
+    };
+  };
 };

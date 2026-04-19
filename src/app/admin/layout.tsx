@@ -21,6 +21,12 @@ export default async function AdminLayout({
           <Link href="/admin/posts" className="hover:underline">
             Posts
           </Link>
+          <Link href="/admin/courses" className="hover:underline">
+            Courses
+          </Link>
+          <Link href="/admin/leads" className="hover:underline">
+            Leads
+          </Link>
           <Link href="/admin/usage" className="hover:underline">
             Usage
           </Link>

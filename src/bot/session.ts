@@ -7,6 +7,7 @@ export interface BotState {
     | "newpost"
     | "edit_image_prompt"
     | "schedule_pick_datetime"
+    | "enroll"
     | null;
   step?: string;
   projectDraft?: {
@@ -23,6 +24,11 @@ export interface BotState {
     language?: "ru" | "uz" | "en";
     topic?: string;
     postId?: string;
+  };
+  enrollDraft?: {
+    courseId?: string;
+    name?: string;
+    email?: string;
   };
 }
 

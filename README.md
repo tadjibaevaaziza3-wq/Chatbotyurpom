@@ -25,6 +25,13 @@ Full product spec: [`PROJECT_SPEC.md`](./PROJECT_SPEC.md).
   - Overview, Users (approve / reject / suspend / adjust credits), Posts, Usage, Settings
 - AES-GCM encryption helper for OAuth tokens at rest
 - Upstash Ratelimit wired for Telegram (20/min) and AI calls (30/hour)
+- **Course marketing automation** — publish courses at `/courses/[slug]`,
+  capture leads via the landing form or Telegram `/courses` → `/enroll`, and
+  the marketing agent automatically runs a 5-step welcome + nurture sequence
+  (Telegram or email via Resend). Admins can launch a multi-platform promo
+  campaign from `/admin/courses/[id]` — one click generates post + image
+  variants for every platform × language combo and saves them as
+  `marketing_assets` for review before publish.
 
 ## Running locally
 
@@ -65,6 +72,29 @@ curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 - **X / Twitter free tier is 500 posts/month** per app, shared across every connected user. Plan pricing around it.
 - **Instagram requires a Business account linked to a Facebook Page.** Personal IG accounts cannot be auto-posted to.
 - **Meta + LinkedIn app review** takes 2–6 weeks. Telegram + X are the day-one stack.
+
+## Course marketing automation — how it works
+
+1. **Seed a course** — `pnpm db:seed` creates the flagship `Vibecoding 101`
+   course. Add more via SQL or by extending `src/db/seed.ts`.
+2. **Share the landing** — `/courses/vibecoding-101` is a public,
+   conversion-oriented page with outline, benefits, and a lead form. UTM
+   params (`utm_source`, `utm_medium`, `utm_campaign`) are captured.
+3. **Lead capture** — the form POSTs to `/api/leads`, which dedups by
+   email/course, writes a row, and fires `marketing/lead.captured`.
+4. **Drip sequence** — the Inngest function `marketing-lead-captured` queues
+   the lead, and `marketing-drip-tick` (runs every 5 minutes) generates and
+   sends the next step (1 → 5) via Telegram if linked, otherwise Resend.
+   Each message is persisted to `lead_messages`, visible at
+   `/admin/leads/[id]`.
+5. **Promo campaigns** — from `/admin/courses/[id]`, click *Generate campaign*.
+   The `marketing/promo.generate` Inngest function produces one post + image
+   for every selected platform × language combo using Claude Sonnet 4.5 and
+   Flux 1.1 Pro. Assets are saved as `marketing_assets` for manual review
+   before publishing.
+6. **Telegram funnel** — users can browse `/courses` inside the bot, tap a
+   card, and complete a 2-step enrollment wizard (`name` → `email`). The
+   conversation state lives in `bot_sessions`.
 
 ## Roadmap
 

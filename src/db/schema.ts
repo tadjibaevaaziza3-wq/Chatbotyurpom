@@ -99,6 +99,38 @@ export const approvalAction = pgEnum("approval_action", [
   "restore",
 ]);
 
+export const courseStatus = pgEnum("course_status", [
+  "draft",
+  "published",
+  "archived",
+]);
+
+export const leadStatus = pgEnum("lead_status", [
+  "new",
+  "contacted",
+  "qualified",
+  "enrolled",
+  "lost",
+]);
+
+export const leadSource = pgEnum("lead_source", [
+  "landing",
+  "telegram",
+  "referral",
+  "social",
+  "manual",
+]);
+
+export const leadMessageChannel = pgEnum("lead_message_channel", [
+  "telegram",
+  "email",
+]);
+
+export const leadMessageDirection = pgEnum("lead_message_direction", [
+  "outbound",
+  "inbound",
+]);
+
 // ---------------- users ----------------
 export const users = pgTable(
   "users",
@@ -292,6 +324,116 @@ export const approvalAudit = pgTable("approval_audit", {
   ...timestamps,
 });
 
+// ---------------- courses ----------------
+export const courses = pgTable(
+  "courses",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    subtitle: text("subtitle"),
+    description: text("description"),
+    language: languageCode("language").default("ru").notNull(),
+    priceUsd: decimal("price_usd", { precision: 10, scale: 2 })
+      .default("0")
+      .notNull(),
+    durationWeeks: integer("duration_weeks").default(4).notNull(),
+    outline: jsonb("outline").$type<{ title: string; lessons: string[] }[]>().default([]),
+    benefits: jsonb("benefits").$type<string[]>().default([]),
+    targetAudience: text("target_audience"),
+    brandVoice: text("brand_voice"),
+    heroImageUrl: text("hero_image_url"),
+    enrollmentUrl: text("enrollment_url"),
+    telegramChannelId: text("telegram_channel_id"),
+    status: courseStatus("status").default("draft").notNull(),
+    ownerAdminId: text("owner_admin_id").references(() => admins.id, {
+      onDelete: "set null",
+    }),
+    ...timestamps,
+  },
+  (t) => ({
+    statusIdx: index("courses_status_idx").on(t.status),
+  }),
+);
+
+// ---------------- leads ----------------
+export const leads = pgTable(
+  "leads",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    name: text("name"),
+    email: text("email"),
+    phone: text("phone"),
+    telegramId: bigint("telegram_id", { mode: "bigint" }),
+    telegramUsername: text("telegram_username"),
+    language: languageCode("language").default("ru").notNull(),
+    source: leadSource("source").default("landing").notNull(),
+    status: leadStatus("status").default("new").notNull(),
+    notes: text("notes"),
+    utmSource: text("utm_source"),
+    utmMedium: text("utm_medium"),
+    utmCampaign: text("utm_campaign"),
+    referrer: text("referrer"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    dripStep: integer("drip_step").default(0).notNull(),
+    nextDripAt: timestamp("next_drip_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    courseStatusIdx: index("leads_course_status_idx").on(t.courseId, t.status),
+    nextDripIdx: index("leads_next_drip_idx").on(t.nextDripAt),
+    emailIdx: index("leads_email_idx").on(t.email),
+  }),
+);
+
+// ---------------- lead_messages ----------------
+export const leadMessages = pgTable(
+  "lead_messages",
+  {
+    id: id(),
+    leadId: text("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    channel: leadMessageChannel("channel").notNull(),
+    direction: leadMessageDirection("direction").notNull(),
+    subject: text("subject"),
+    body: text("body").notNull(),
+    aiGenerated: boolean("ai_generated").default(false).notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    ...timestamps,
+  },
+  (t) => ({
+    leadIdx: index("lead_messages_lead_idx").on(t.leadId, t.createdAt),
+  }),
+);
+
+// ---------------- marketing_assets (course promo posts/images) ----------------
+export const marketingAssets = pgTable(
+  "marketing_assets",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    platform: platformKey("platform").notNull(),
+    language: languageCode("language").notNull(),
+    text: text("text").notNull(),
+    imageUrl: text("image_url"),
+    imagePrompt: text("image_prompt"),
+    angle: text("angle"),
+    status: postStatus("status").default("ready").notNull(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    ...timestamps,
+  },
+  (t) => ({
+    courseIdx: index("marketing_assets_course_idx").on(t.courseId),
+  }),
+);
+
 // ---------------- conversation state (bot wizard) ----------------
 export const botSessions = pgTable("bot_sessions", {
   id: id(),
@@ -321,4 +463,21 @@ export const postRelations = relations(posts, ({ one, many }) => ({
 
 export const socialAccountRelations = relations(socialAccounts, ({ one }) => ({
   user: one(users, { fields: [socialAccounts.userId], references: [users.id] }),
+}));
+
+export const courseRelations = relations(courses, ({ many, one }) => ({
+  leads: many(leads),
+  owner: one(admins, {
+    fields: [courses.ownerAdminId],
+    references: [admins.id],
+  }),
+}));
+
+export const leadRelations = relations(leads, ({ one, many }) => ({
+  course: one(courses, { fields: [leads.courseId], references: [courses.id] }),
+  messages: many(leadMessages),
+}));
+
+export const leadMessageRelations = relations(leadMessages, ({ one }) => ({
+  lead: one(leads, { fields: [leadMessages.leadId], references: [leads.id] }),
 }));

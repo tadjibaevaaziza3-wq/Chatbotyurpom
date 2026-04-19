@@ -36,6 +36,16 @@ const en: Dict = {
   btn_schedule: "📅 Schedule",
   btn_publish: "🚀 Publish now",
   btn_discard: "❌ Discard",
+  courses_list_empty: "No courses are open right now. Check back soon!",
+  courses_list_title: "Available courses:",
+  enroll_ask_name: "Great! What name should we register you under?",
+  enroll_ask_email:
+    "Thanks! What email should we send the course materials to? (Send '-' to skip.)",
+  enroll_no_course:
+    "Please pick a course first. Use /courses to see the list.",
+  enroll_done:
+    "🎉 You're on the list! We'll send details to Telegram and email shortly.",
+  enroll_cancelled: "Enrollment cancelled.",
 };
 
 const ru: Dict = {
@@ -71,6 +81,16 @@ const ru: Dict = {
   btn_schedule: "📅 Запланировать",
   btn_publish: "🚀 Опубликовать",
   btn_discard: "❌ Удалить",
+  courses_list_empty: "Сейчас нет открытых курсов. Загляните чуть позже!",
+  courses_list_title: "Доступные курсы:",
+  enroll_ask_name: "Отлично! На какое имя записать?",
+  enroll_ask_email:
+    "Спасибо! На какой email присылать материалы? (Отправьте '-', чтобы пропустить.)",
+  enroll_no_course:
+    "Сначала выберите курс. Команда /courses покажет список.",
+  enroll_done:
+    "🎉 Вы в списке! Скоро пришлём детали в Telegram и на email.",
+  enroll_cancelled: "Запись отменена.",
 };
 
 const uz: Dict = {
@@ -106,6 +126,16 @@ const uz: Dict = {
   btn_schedule: "📅 Rejalashtirish",
   btn_publish: "🚀 E'lon qilish",
   btn_discard: "❌ O'chirish",
+  courses_list_empty: "Hozir ochiq kurslar yo'q. Keyinroq qayting!",
+  courses_list_title: "Mavjud kurslar:",
+  enroll_ask_name: "Ajoyib! Qaysi ism bilan ro'yxatga olaylik?",
+  enroll_ask_email:
+    "Rahmat! Materiallarni qaysi emailga yuboraylik? ('-' yuborsangiz o'tkazib yuboramiz.)",
+  enroll_no_course:
+    "Avval kursni tanlang. /courses buyrug'i ro'yxatni ko'rsatadi.",
+  enroll_done:
+    "🎉 Siz ro'yxatdasiz! Tez orada Telegram va emailga batafsil yuboramiz.",
+  enroll_cancelled: "Ro'yxatga olish bekor qilindi.",
 };
 
 const TABLES: Record<LanguageCode, Dict> = { en, ru, uz };
