@@ -322,3 +322,575 @@ export const postRelations = relations(posts, ({ one, many }) => ({
 export const socialAccountRelations = relations(socialAccounts, ({ one }) => ({
   user: one(users, { fields: [socialAccounts.userId], references: [users.id] }),
 }));
+
+// ============================================================
+// CRM module
+// ============================================================
+
+export const workspaceRole = pgEnum("workspace_role", [
+  "owner",
+  "admin",
+  "member",
+  "viewer",
+]);
+
+export const workspacePlan = pgEnum("workspace_plan", [
+  "free",
+  "pro",
+  "business",
+  "enterprise",
+]);
+
+export const dealStatus = pgEnum("deal_status", ["open", "won", "lost"]);
+
+export const activityType = pgEnum("activity_type", [
+  "call",
+  "email",
+  "meeting",
+  "sms",
+  "task",
+  "other",
+]);
+
+export const activityStatus = pgEnum("activity_status", [
+  "planned",
+  "completed",
+  "cancelled",
+]);
+
+export const taskStatus = pgEnum("task_status", ["open", "done", "cancelled"]);
+
+export const taskPriority = pgEnum("task_priority", [
+  "low",
+  "normal",
+  "high",
+  "urgent",
+]);
+
+export const contactStatus = pgEnum("contact_status", [
+  "lead",
+  "active",
+  "customer",
+  "archived",
+]);
+
+export const auditActorType = pgEnum("audit_actor_type", [
+  "admin",
+  "api_key",
+  "system",
+]);
+
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    description: text("description"),
+    plan: workspacePlan("plan").default("free").notNull(),
+    timezone: text("timezone").default("UTC").notNull(),
+    defaultCurrency: text("default_currency").default("USD").notNull(),
+    settings: jsonb("settings").$type<Record<string, unknown>>().default({}),
+    ...timestamps,
+  },
+  (t) => ({
+    slugIdx: uniqueIndex("workspaces_slug_idx").on(t.slug),
+  }),
+);
+
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    adminId: text("admin_id")
+      .notNull()
+      .references(() => admins.id, { onDelete: "cascade" }),
+    role: workspaceRole("role").default("member").notNull(),
+    invitedBy: text("invited_by").references(() => admins.id),
+    ...timestamps,
+  },
+  (t) => ({
+    uniq: uniqueIndex("workspace_members_uniq").on(t.workspaceId, t.adminId),
+    adminIdx: index("workspace_members_admin_idx").on(t.adminId),
+  }),
+);
+
+export const crmApiKeys = pgTable(
+  "crm_api_keys",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    keyPrefix: text("key_prefix").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().default([]).notNull(),
+    createdBy: text("created_by").references(() => admins.id),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    workspaceIdx: index("crm_api_keys_workspace_idx").on(t.workspaceId),
+  }),
+);
+
+export const crmCompanies = pgTable(
+  "crm_companies",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    domain: text("domain"),
+    industry: text("industry"),
+    size: text("size"),
+    website: text("website"),
+    phone: text("phone"),
+    address: text("address"),
+    city: text("city"),
+    country: text("country"),
+    description: text("description"),
+    ownerId: text("owner_id").references(() => admins.id, {
+      onDelete: "set null",
+    }),
+    tags: jsonb("tags").$type<string[]>().default([]).notNull(),
+    customFields: jsonb("custom_fields")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    ...timestamps,
+  },
+  (t) => ({
+    wsNameIdx: index("crm_companies_ws_name_idx").on(t.workspaceId, t.name),
+    domainUniq: uniqueIndex("crm_companies_ws_domain_uniq")
+      .on(t.workspaceId, t.domain)
+      .where(sql`${t.domain} IS NOT NULL`),
+  }),
+);
+
+export const crmContacts = pgTable(
+  "crm_contacts",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    email: text("email"),
+    phone: text("phone"),
+    jobTitle: text("job_title"),
+    companyId: text("company_id").references(() => crmCompanies.id, {
+      onDelete: "set null",
+    }),
+    ownerId: text("owner_id").references(() => admins.id, {
+      onDelete: "set null",
+    }),
+    status: contactStatus("status").default("lead").notNull(),
+    source: text("source"),
+    address: text("address"),
+    city: text("city"),
+    country: text("country"),
+    timezone: text("timezone"),
+    languagePreference: text("language_preference"),
+    tags: jsonb("tags").$type<string[]>().default([]).notNull(),
+    customFields: jsonb("custom_fields")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    lastContactedAt: timestamp("last_contacted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    wsEmailIdx: index("crm_contacts_ws_email_idx").on(t.workspaceId, t.email),
+    wsCompanyIdx: index("crm_contacts_ws_company_idx").on(
+      t.workspaceId,
+      t.companyId,
+    ),
+    wsStatusIdx: index("crm_contacts_ws_status_idx").on(t.workspaceId, t.status),
+  }),
+);
+
+export const crmPipelines = pgTable(
+  "crm_pipelines",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    isDefault: boolean("is_default").default(false).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    wsNameUniq: uniqueIndex("crm_pipelines_ws_name_uniq").on(
+      t.workspaceId,
+      t.name,
+    ),
+  }),
+);
+
+export const crmStages = pgTable(
+  "crm_stages",
+  {
+    id: id(),
+    pipelineId: text("pipeline_id")
+      .notNull()
+      .references(() => crmPipelines.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull(),
+    probability: decimal("probability", { precision: 5, scale: 4 })
+      .default("0.5")
+      .notNull(),
+    isWon: boolean("is_won").default(false).notNull(),
+    isLost: boolean("is_lost").default(false).notNull(),
+    ...timestamps,
+  },
+  (t) => ({
+    pipelinePosIdx: index("crm_stages_pipeline_pos_idx").on(
+      t.pipelineId,
+      t.position,
+    ),
+  }),
+);
+
+export const crmDeals = pgTable(
+  "crm_deals",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    pipelineId: text("pipeline_id")
+      .notNull()
+      .references(() => crmPipelines.id, { onDelete: "restrict" }),
+    stageId: text("stage_id")
+      .notNull()
+      .references(() => crmStages.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    value: decimal("value", { precision: 14, scale: 2 }).default("0").notNull(),
+    currency: text("currency").default("USD").notNull(),
+    status: dealStatus("status").default("open").notNull(),
+    contactId: text("contact_id").references(() => crmContacts.id, {
+      onDelete: "set null",
+    }),
+    companyId: text("company_id").references(() => crmCompanies.id, {
+      onDelete: "set null",
+    }),
+    ownerId: text("owner_id").references(() => admins.id, {
+      onDelete: "set null",
+    }),
+    expectedCloseDate: timestamp("expected_close_date", { withTimezone: true }),
+    wonAt: timestamp("won_at", { withTimezone: true }),
+    lostAt: timestamp("lost_at", { withTimezone: true }),
+    lostReason: text("lost_reason"),
+    tags: jsonb("tags").$type<string[]>().default([]).notNull(),
+    customFields: jsonb("custom_fields")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    ...timestamps,
+  },
+  (t) => ({
+    wsStatusIdx: index("crm_deals_ws_status_idx").on(t.workspaceId, t.status),
+    pipelineStageIdx: index("crm_deals_pipeline_stage_idx").on(
+      t.pipelineId,
+      t.stageId,
+    ),
+    wsOwnerIdx: index("crm_deals_ws_owner_idx").on(t.workspaceId, t.ownerId),
+  }),
+);
+
+export const crmActivities = pgTable(
+  "crm_activities",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    type: activityType("type").notNull(),
+    subject: text("subject").notNull(),
+    description: text("description"),
+    contactId: text("contact_id").references(() => crmContacts.id, {
+      onDelete: "set null",
+    }),
+    dealId: text("deal_id").references(() => crmDeals.id, {
+      onDelete: "set null",
+    }),
+    companyId: text("company_id").references(() => crmCompanies.id, {
+      onDelete: "set null",
+    }),
+    ownerId: text("owner_id").references(() => admins.id, {
+      onDelete: "set null",
+    }),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    status: activityStatus("status").default("planned").notNull(),
+    durationMinutes: integer("duration_minutes"),
+    ...timestamps,
+  },
+  (t) => ({
+    wsDueIdx: index("crm_activities_ws_due_idx").on(t.workspaceId, t.dueAt),
+    contactIdx: index("crm_activities_contact_idx").on(t.contactId),
+    dealIdx: index("crm_activities_deal_idx").on(t.dealId),
+  }),
+);
+
+export const crmNotes = pgTable(
+  "crm_notes",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    contactId: text("contact_id").references(() => crmContacts.id, {
+      onDelete: "cascade",
+    }),
+    dealId: text("deal_id").references(() => crmDeals.id, {
+      onDelete: "cascade",
+    }),
+    companyId: text("company_id").references(() => crmCompanies.id, {
+      onDelete: "cascade",
+    }),
+    createdBy: text("created_by").references(() => admins.id),
+    pinned: boolean("pinned").default(false).notNull(),
+    ...timestamps,
+  },
+  (t) => ({
+    contactIdx: index("crm_notes_contact_idx").on(t.contactId),
+    dealIdx: index("crm_notes_deal_idx").on(t.dealId),
+    companyIdx: index("crm_notes_company_idx").on(t.companyId),
+  }),
+);
+
+export const crmTasks = pgTable(
+  "crm_tasks",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: taskStatus("status").default("open").notNull(),
+    priority: taskPriority("priority").default("normal").notNull(),
+    assigneeId: text("assignee_id").references(() => admins.id, {
+      onDelete: "set null",
+    }),
+    contactId: text("contact_id").references(() => crmContacts.id, {
+      onDelete: "set null",
+    }),
+    dealId: text("deal_id").references(() => crmDeals.id, {
+      onDelete: "set null",
+    }),
+    companyId: text("company_id").references(() => crmCompanies.id, {
+      onDelete: "set null",
+    }),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    wsStatusIdx: index("crm_tasks_ws_status_idx").on(t.workspaceId, t.status),
+    assigneeIdx: index("crm_tasks_assignee_idx").on(t.assigneeId, t.status),
+    dueIdx: index("crm_tasks_due_idx").on(t.workspaceId, t.dueAt),
+  }),
+);
+
+export const crmAuditLog = pgTable(
+  "crm_audit_log",
+  {
+    id: id(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    actorType: auditActorType("actor_type").notNull(),
+    actorId: text("actor_id"),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    diff: jsonb("diff").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => ({
+    wsCreatedIdx: index("crm_audit_ws_created_idx").on(
+      t.workspaceId,
+      t.createdAt,
+    ),
+    entityIdx: index("crm_audit_entity_idx").on(t.entityType, t.entityId),
+  }),
+);
+
+export const workspaceRelations = relations(workspaces, ({ many }) => ({
+  members: many(workspaceMembers),
+  apiKeys: many(crmApiKeys),
+  contacts: many(crmContacts),
+  companies: many(crmCompanies),
+  pipelines: many(crmPipelines),
+  deals: many(crmDeals),
+}));
+
+export const workspaceMemberRelations = relations(
+  workspaceMembers,
+  ({ one }) => ({
+    workspace: one(workspaces, {
+      fields: [workspaceMembers.workspaceId],
+      references: [workspaces.id],
+    }),
+    admin: one(admins, {
+      fields: [workspaceMembers.adminId],
+      references: [admins.id],
+    }),
+  }),
+);
+
+export const crmCompanyRelations = relations(crmCompanies, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [crmCompanies.workspaceId],
+    references: [workspaces.id],
+  }),
+  owner: one(admins, {
+    fields: [crmCompanies.ownerId],
+    references: [admins.id],
+  }),
+  contacts: many(crmContacts),
+  deals: many(crmDeals),
+}));
+
+export const crmContactRelations = relations(crmContacts, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [crmContacts.workspaceId],
+    references: [workspaces.id],
+  }),
+  company: one(crmCompanies, {
+    fields: [crmContacts.companyId],
+    references: [crmCompanies.id],
+  }),
+  owner: one(admins, {
+    fields: [crmContacts.ownerId],
+    references: [admins.id],
+  }),
+  deals: many(crmDeals),
+  activities: many(crmActivities),
+  notes: many(crmNotes),
+  tasks: many(crmTasks),
+}));
+
+export const crmPipelineRelations = relations(
+  crmPipelines,
+  ({ one, many }) => ({
+    workspace: one(workspaces, {
+      fields: [crmPipelines.workspaceId],
+      references: [workspaces.id],
+    }),
+    stages: many(crmStages),
+    deals: many(crmDeals),
+  }),
+);
+
+export const crmStageRelations = relations(crmStages, ({ one, many }) => ({
+  pipeline: one(crmPipelines, {
+    fields: [crmStages.pipelineId],
+    references: [crmPipelines.id],
+  }),
+  deals: many(crmDeals),
+}));
+
+export const crmDealRelations = relations(crmDeals, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [crmDeals.workspaceId],
+    references: [workspaces.id],
+  }),
+  pipeline: one(crmPipelines, {
+    fields: [crmDeals.pipelineId],
+    references: [crmPipelines.id],
+  }),
+  stage: one(crmStages, {
+    fields: [crmDeals.stageId],
+    references: [crmStages.id],
+  }),
+  contact: one(crmContacts, {
+    fields: [crmDeals.contactId],
+    references: [crmContacts.id],
+  }),
+  company: one(crmCompanies, {
+    fields: [crmDeals.companyId],
+    references: [crmCompanies.id],
+  }),
+  owner: one(admins, {
+    fields: [crmDeals.ownerId],
+    references: [admins.id],
+  }),
+  activities: many(crmActivities),
+  notes: many(crmNotes),
+  tasks: many(crmTasks),
+}));
+
+export const crmActivityRelations = relations(crmActivities, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [crmActivities.workspaceId],
+    references: [workspaces.id],
+  }),
+  contact: one(crmContacts, {
+    fields: [crmActivities.contactId],
+    references: [crmContacts.id],
+  }),
+  deal: one(crmDeals, {
+    fields: [crmActivities.dealId],
+    references: [crmDeals.id],
+  }),
+}));
+
+export const crmNoteRelations = relations(crmNotes, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [crmNotes.workspaceId],
+    references: [workspaces.id],
+  }),
+  contact: one(crmContacts, {
+    fields: [crmNotes.contactId],
+    references: [crmContacts.id],
+  }),
+  deal: one(crmDeals, {
+    fields: [crmNotes.dealId],
+    references: [crmDeals.id],
+  }),
+}));
+
+export const crmTaskRelations = relations(crmTasks, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [crmTasks.workspaceId],
+    references: [workspaces.id],
+  }),
+  assignee: one(admins, {
+    fields: [crmTasks.assigneeId],
+    references: [admins.id],
+  }),
+  contact: one(crmContacts, {
+    fields: [crmTasks.contactId],
+    references: [crmContacts.id],
+  }),
+  deal: one(crmDeals, {
+    fields: [crmTasks.dealId],
+    references: [crmDeals.id],
+  }),
+}));
+
+export const crmApiKeyRelations = relations(crmApiKeys, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [crmApiKeys.workspaceId],
+    references: [workspaces.id],
+  }),
+}));

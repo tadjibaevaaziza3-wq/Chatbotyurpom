@@ -66,6 +66,36 @@ curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 - **Instagram requires a Business account linked to a Facebook Page.** Personal IG accounts cannot be auto-posted to.
 - **Meta + LinkedIn app review** takes 2–6 weeks. Telegram + X are the day-one stack.
 
+## CRM module
+
+A multi-tenant CRM lives under `/admin/crm` (web UI) and `/api/v1/*` (REST). It
+shares the same Next.js app, Postgres database, and admin auth.
+
+**Entities:** workspaces · workspace_members · contacts · companies ·
+pipelines · stages · deals · activities · notes · tasks · api_keys ·
+audit log.
+
+**Universal integration model:** any external system can hit
+`/api/v1/{resource}` with an `Authorization: Bearer crm_...` header. Keys are
+issued per-workspace at `/admin/crm/api-keys` with fine-grained scopes
+(e.g. `contacts:read`, `deals:write`, or `*` for full access). Every write is
+audit-logged.
+
+**Quick start:**
+
+1. `pnpm db:push` — pushes the new tables.
+2. `pnpm db:seed` — creates the super-admin and a `demo` workspace with a
+   default Sales pipeline (Lead → Qualified → Proposal → Negotiation → Won /
+   Lost).
+3. Sign in at `/admin/sign-in`, open `/admin/crm`, and create an API key.
+4. `curl https://YOUR-APP/api/v1/me -H "Authorization: Bearer crm_..."`
+5. Full endpoint reference at `/admin/crm/api-docs` and OpenAPI JSON at
+   `/api/v1/openapi.json`.
+
+The kanban board on `/admin/crm/deals` lets you move deals between stages with
+the per-card stage selector. Won/lost stages auto-set the deal status and
+timestamp.
+
 ## Roadmap
 
 - M7–M9: X/Twitter, Meta, LinkedIn adapters + OAuth flows
